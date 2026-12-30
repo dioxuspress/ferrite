@@ -1,6 +1,8 @@
+pub mod bench;
 pub mod serving;
 pub mod verify;
 
+pub use bench::{KernelTiming, OfflineBenchReport, run_offline_benchmark_suite};
 pub use serving::{
   FerriteServingGateway, InferRequest, ServingOutcome, TokioServingAuditReport,
   run_tokio_ferrite_serving_audit,
@@ -35,6 +37,16 @@ mod tests {
       summary.tokio_serving_audit.rust_kv_cache_physical_bytes
         < summary.tokio_serving_audit.rust_kv_fp32_equiv_bytes / 2
     );
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn offline_benchmark_verify_only_passes_all_gates() -> FerriteResult<()> {
+    let report = run_offline_benchmark_suite(&default_fixture_path(), Some(2), true).await?;
+    assert!(report.all_gates_passed);
+    assert!(report.verify_only);
+    assert!(report.burn_flex_fwht_w4a4_batch6.mean_us > 0.0);
+    assert!(report.candle_prefill_8tok_int8kv_lora.mean_us > 0.0);
     Ok(())
   }
 }
