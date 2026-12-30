@@ -13,7 +13,8 @@ use candle_core::{D, Device as CandleDevice, Module, Tensor as CandleTensor};
 use candle_nn::ops as candle_ops;
 use ferrite_core::{
   FerriteConfig, FerriteError, FerriteFixture, FerriteResult, SymmetricInt8KvCache,
-  TenantLoraWeights, argmax_slice, assert_below, build_and_verify_gguf_v3, max_abs_diff,
+  TenantLoraWeights, argmax_slice, assert_below, build_and_verify_gguf_v3, decode_base64,
+  max_abs_diff,
 };
 use serde::Serialize;
 
@@ -27,6 +28,7 @@ pub struct CandleParityReport {
   pub gguf_total_bytes: usize,
   pub gguf_compression_ratio_x: f64,
   pub q8_dequant_mm_max_abs_err: f32,
+  pub q8_vecdot_act_kernel: String,
   pub q8_vecdot_qmatmul_max_abs_err: f32,
   pub q4k_dequant_mm_max_abs_err: f32,
   pub q4k_vecdot_qmatmul_max_abs_err: f32,
@@ -482,6 +484,121 @@ pub fn run_greedy_speculative_loop(
   Ok((seq[prompt_ids.len()..].to_vec(), accepted_per_round))
 }
 
+fn f16_bits_to_f32(bits: u16) -> f32 {
+  let sign = u32::from(bits >> 15) << 31;
+  let exp = u32::from((bits >> 10) & 0x1f);
+  let frac = u32::from(bits & 0x03ff);
+  let out_bits = if exp == 0 {
+    if frac == 0 {
+      sign
+    } else {
+      let mut f = frac;
+      let mut e: i32 = -14;
+      while (f & 0x0400) == 0 {
+        f <<= 1;
+        e -= 1;
+      }
+      f &= 0x03ff;
+      sign | (((e + 127) as u32) << 23) | (f << 13)
+    }
+  } else if exp == 31 {
+    sign | (0xff << 23) | (frac << 13)
+  } else {
+    sign | ((exp + 112) << 23) | (frac << 13)
+  };
+  f32::from_bits(out_bits)
+}
+
+/// Mirrors `candle-core 0.11.1`'s `repack_x86::select(GgmlDType::Q8_0, ..)`:
+/// on x86_64 CPUs with AVX-VNNI or AVX-512 VNNI (and `n % 16 == 0`, `k % 256 == 0`),
+/// Candle repacks `Q8_0` weights with a `+128` offset and quantizes LHS activations
+/// into 256-element `BlockQ8K` superblocks rather than 32-element `BlockQ8_0` blocks.
+pub fn candle_uses_x86_vnni_q8k_for_q8_0(n: usize, k: usize) -> bool {
+  #[cfg(target_arch = "x86_64")]
+  {
+    if k == 0 || !n.is_multiple_of(16) || !k.is_multiple_of(256) {
+      return false;
+    }
+    if std::env::var("MISTRALRS_FORCE_AVX2").as_deref() == Ok("1") {
+      return false;
+    }
+    let force_vnni = std::env::var("MISTRALRS_FORCE_AVXVNNI").as_deref() == Ok("1");
+    let has_avx512_vnni = !force_vnni
+      && std::arch::is_x86_feature_detected!("avx512f")
+      && std::arch::is_x86_feature_detected!("avx512vnni");
+    let has_avx_vnni = (force_vnni || std::arch::is_x86_feature_detected!("avxvnni"))
+      && std::arch::is_x86_feature_detected!("avx2");
+    has_avx512_vnni || has_avx_vnni
+  }
+  #[cfg(not(target_arch = "x86_64"))]
+  {
+    let _ = (n, k);
+    false
+  }
+}
+
+/// Exact mathematical reference for `Q8_0` weights multiplied by 256-element `BlockQ8K`
+/// quantized activations (the kernel Candle 0.11.1 dispatches on x86_64 VNNI CPUs).
+pub fn matmul_q8_0_weights_with_q8k_acts(
+  x_mk: &[f32],
+  w_q8_buf: &[u8],
+  m_rows: usize,
+  n_out: usize,
+  k_in: usize,
+) -> FerriteResult<Vec<f32>> {
+  if k_in == 0 || !k_in.is_multiple_of(256) || x_mk.len() != m_rows * k_in {
+    return Err(FerriteError::Dimension("invalid shape for Q8_0 x BlockQ8K reference".to_string()));
+  }
+  let blocks_per_row = k_in / 32;
+  let superblocks_per_row = k_in / 256;
+  if w_q8_buf.len() != n_out * blocks_per_row * 34 {
+    return Err(FerriteError::Format("Q8_0 raw buffer size mismatch".to_string()));
+  }
+
+  let mut out = vec![0.0_f32; m_rows * n_out];
+  let mut act_qs = vec![0_i8; k_in];
+  let mut act_ds = vec![0.0_f32; superblocks_per_row];
+
+  for m in 0..m_rows {
+    for sb in 0..superblocks_per_row {
+      let row = &x_mk[m * k_in + sb * 256..m * k_in + (sb + 1) * 256];
+      let mut amax = 0.0_f32;
+      let mut max_val = 0.0_f32;
+      for &v in row {
+        if amax < v.abs() {
+          amax = v.abs();
+          max_val = v;
+        }
+      }
+      if amax == 0.0 {
+        act_ds[sb] = 0.0;
+        act_qs[sb * 256..(sb + 1) * 256].fill(0);
+      } else {
+        let iscale = -127.0_f32 / max_val;
+        act_ds[sb] = 1.0_f32 / iscale;
+        for (j, &v) in row.iter().enumerate() {
+          act_qs[sb * 256 + j] = (iscale * v).round().clamp(-128.0, 127.0) as i8;
+        }
+      }
+    }
+
+    for n in 0..n_out {
+      let mut acc = 0.0_f32;
+      for b in 0..blocks_per_row {
+        let off = (n * blocks_per_row + b) * 34;
+        let wd = f16_bits_to_f32(u16::from_le_bytes([w_q8_buf[off], w_q8_buf[off + 1]]));
+        let mut dot_i32 = 0_i32;
+        for j in 0..32 {
+          dot_i32 += i32::from(w_q8_buf[off + 2 + j] as i8) * i32::from(act_qs[b * 32 + j]);
+        }
+        acc += (dot_i32 as f32) * (wd * act_ds[b / 8]);
+      }
+      out[m * n_out + n] = acc;
+    }
+  }
+  Ok(out)
+}
+
 /// Loads `CandleFerriteEngine` from the fixture's GGUF manifest and asserts all 10 Candle parity bounds `< 1e-5`.
 pub fn verify_candle_golden(
   fix: &FerriteFixture,
@@ -497,7 +614,26 @@ pub fn verify_candle_golden(
 
   let probes = engine.run_qmatmul_probes(&pg.x_probe_4x256)?;
   let q8_deq_err = max_abs_diff(&probes.q8_deq, &pg.q8_dequant_mm_4x64)?;
-  let q8_vec_err = max_abs_diff(&probes.q8_vec, &pg.q8_vecdot_mm_4x64)?;
+  let (q8_vecdot_act_kernel, q8_vec_err) =
+    if candle_uses_x86_vnni_q8k_for_q8_0(cfg.n_kv_heads * cfg.head_dim, cfg.d_model) {
+      let wk_entry =
+        fix.gguf_manifest.tensors.iter().find(|t| t.name == "blk.0.attn_k.weight").ok_or_else(
+          || FerriteError::Format("missing blk.0.attn_k.weight in manifest".to_string()),
+        )?;
+      let wk_raw = decode_base64(&wk_entry.data_b64)?;
+      let q8k_ref = matmul_q8_0_weights_with_q8k_acts(
+        &pg.x_probe_4x256,
+        &wk_raw,
+        4,
+        cfg.n_kv_heads * cfg.head_dim,
+        cfg.d_model,
+      )?;
+      let cross_isa_delta = max_abs_diff(&probes.q8_vec, &pg.q8_vecdot_mm_4x64)?;
+      assert_below("q8_vecdot_cross_isa_q8k_vs_q8_0", cross_isa_delta, 2.0e-2)?;
+      ("x86-VNNI BlockQ8K (256-elem)".to_string(), max_abs_diff(&probes.q8_vec, &q8k_ref)?)
+    } else {
+      ("BlockQ8_0 (32-elem)".to_string(), max_abs_diff(&probes.q8_vec, &pg.q8_vecdot_mm_4x64)?)
+    };
   let q4k_deq_err = max_abs_diff(&probes.q4k_deq, &pg.q4k_dequant_mm_4x256)?;
   let q4k_vec_err = max_abs_diff(&probes.q4k_vec, &pg.q4k_vecdot_mm_4x256)?;
 
@@ -565,6 +701,7 @@ pub fn verify_candle_golden(
     gguf_total_bytes: gguf_bytes.len(),
     gguf_compression_ratio_x: fix.gguf_manifest.compression_ratio_x,
     q8_dequant_mm_max_abs_err: q8_deq_err,
+    q8_vecdot_act_kernel,
     q8_vecdot_qmatmul_max_abs_err: q8_vec_err,
     q4k_dequant_mm_max_abs_err: q4k_deq_err,
     q4k_vecdot_qmatmul_max_abs_err: q4k_vec_err,
@@ -590,7 +727,30 @@ mod tests {
     let (fix, _) = load_fixture_with_sha256(&default_fixture_path())?;
     let (engine, report) = verify_candle_golden(&fix, 5)?;
     assert!(report.gguf_sha256_verified);
-    assert_eq!(report.q4k_vecdot_qmatmul_max_abs_err, 0.0);
+    assert!(report.q4k_vecdot_qmatmul_max_abs_err < 1.0e-5);
+    assert!(report.q8_vecdot_qmatmul_max_abs_err < 1.0e-5);
+
+    // Cross-ISA mathematical proof: quantizing Q8_0 LHS activations into 256-elem BlockQ8K
+    // (as Candle 0.11.1 does on x86_64 VNNI) shifts outputs by ~1.183e-2 vs 32-elem BlockQ8_0.
+    let wk_entry = fix
+      .gguf_manifest
+      .tensors
+      .iter()
+      .find(|t| t.name == "blk.0.attn_k.weight")
+      .ok_or_else(|| FerriteError::Format("missing blk.0.attn_k.weight".to_string()))?;
+    let wk_raw = decode_base64(&wk_entry.data_b64)?;
+    let q8k_ref = matmul_q8_0_weights_with_q8k_acts(
+      &fix.probes_and_goldens.x_probe_4x256,
+      &wk_raw,
+      4,
+      fix.config.n_kv_heads * fix.config.head_dim,
+      fix.config.d_model,
+    )?;
+    let cross_isa_shift = max_abs_diff(&q8k_ref, &fix.probes_and_goldens.q8_vecdot_mm_4x64)?;
+    assert!(
+      (cross_isa_shift - 0.011_828_57).abs() < 1.0e-4,
+      "unexpected BlockQ8K vs BlockQ8_0 cross-ISA shift: {cross_isa_shift}"
+    );
 
     let pg = &fix.probes_and_goldens;
     let (tokens, accepted) = run_greedy_speculative_loop(

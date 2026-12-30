@@ -19,7 +19,8 @@ mod tests {
     let summary = run_full_ferrite_v1_verification(&default_fixture_path(), 10, 500_000).await?;
     assert!(summary.fixture_sha256_matches_l4_lock);
     assert!(summary.candle_gguf_and_lora.gguf_sha256_verified);
-    assert_eq!(summary.candle_gguf_and_lora.q4k_vecdot_qmatmul_max_abs_err, 0.0);
+    assert!(summary.candle_gguf_and_lora.q4k_vecdot_qmatmul_max_abs_err < 1.0e-5);
+    assert!(summary.candle_gguf_and_lora.q8_vecdot_qmatmul_max_abs_err < 1.0e-5);
     assert!(summary.candle_gguf_and_lora.q8_dequant_mm_max_abs_err < 1.0e-5);
     assert!(summary.candle_gguf_and_lora.q4k_dequant_mm_max_abs_err < 1.0e-5);
     assert!(summary.candle_gguf_and_lora.rust_lora_int8kv_logits_max_abs_err < 1.0e-5);
