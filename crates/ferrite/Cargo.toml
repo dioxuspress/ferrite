@@ -1,0 +1,20 @@
+[package]
+name = "ferrite"
+description = "Pure-Rust dual-engine quantized inference CLI and Tokio multi-tenant serving gateway combining Candle 0.11 GGUF, Burn 0.22 Flex packed INT4 + online FWHT, INT8 KV cache, lossless speculative decoding, and Platt Jev guardrails."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferrite-burn.workspace = true
+ferrite-candle.workspace = true
+ferrite-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

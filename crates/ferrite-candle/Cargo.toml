@@ -1,0 +1,18 @@
+[package]
+name = "ferrite-candle"
+description = "Isolated Candle 0.11 quantized inference backend: mixed-precision GGUF v3 QMatMul, zero-lock multi-tenant FP32 LoRA bypass, incremental INT8 KV cache, and greedy speculative decoding."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+candle-core.workspace = true
+candle-nn.workspace = true
+ferrite-core.workspace = true
+serde.workspace = true

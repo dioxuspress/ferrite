@@ -1,0 +1,17 @@
+[package]
+name = "ferrite-core"
+description = "Zero-ML, zero-async pure-Rust quantization primitives: GGUF v3 binary assembler, AWQ SafeTensors bit-packing, online FWHT, physically compressed INT8 KV cache, lossless speculative rejection sampling, and Platt-recalibrated Jev guardrails."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+safetensors.workspace = true
+serde.workspace = true
+serde_json.workspace = true

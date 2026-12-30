@@ -1,0 +1,153 @@
+{
+  "suite": "courses/model-quantization/08-rust-candle-burn-quantized-engine (ferrite v1.0.0)",
+  "elapsed_sec": 3.25,
+  "environment": {
+    "gpu_name": "NVIDIA L4",
+    "compute_capability": "sm_89",
+    "total_vram_mib": 22563.1,
+    "pytorch_version": "2.14.1+cu130",
+    "transformers_version": "5.22.1",
+    "python_version": "3.13.16"
+  },
+  "gguf_v3_export": {
+    "total_bytes": 298528,
+    "fp32_equiv_bytes": 1592320,
+    "compression_ratio_x": 5.3339,
+    "tensor_data_offset": 1056,
+    "sha256": "cb773fa4084c0bfda26293fd59fe959e9c8757bc871747d299aa5a7143cc2d0c",
+    "q8_vecdot_vs_dequant_max_diff": 0.006602,
+    "q4k_vecdot_vs_dequant_max_diff": 0.009089
+  },
+  "burn_packed_int4_hadamard": {
+    "safetensors_bytes": 20712,
+    "outlier_peak_abs": 35.0,
+    "sqnr_naive_w4a4_db": 11.671,
+    "sqnr_fwht_w4a4_db": 17.569,
+    "sqnr_fwht_w4_f32act_db": 20.173,
+    "sqnr_gain_from_online_fwht_db": 5.897
+  },
+  "multi_tenant_and_int8_kv": {
+    "kv_int8_max_elem_err": 0.013274,
+    "kv_int8_kl_vs_fp32_kv_nats": 4.91e-05,
+    "incremental_vs_full_final_tok_max_err": 1.19e-06,
+    "sql_vs_rust_tenant_logit_l2_delta": 3.9545
+  },
+  "speculative_and_jev_guardrail": {
+    "spec_greedy_tokens_12": [
+      24,
+      37,
+      38,
+      27,
+      38,
+      21,
+      0,
+      25,
+      32,
+      46,
+      29,
+      12
+    ],
+    "spec_accepted_per_round": [
+      3,
+      2,
+      4
+    ],
+    "spec_mean_tokens_per_target_verify": 4.0,
+    "platt_t_star": 0.298787,
+    "platt_b_star": 1.649005,
+    "calib_acc_before_platt": 0.875,
+    "calib_acc_after_platt": 0.9844,
+    "probe_uncal_probs": [
+      0.9895,
+      0.5622,
+      0.0219
+    ],
+    "probe_cal_probs": [
+      0.9999,
+      0.0092,
+      0.0
+    ],
+    "l4_pytorch_eager_forward_us": 2472.89
+  },
+  "native_rust_verification": {
+    "candle_gguf_and_lora": {
+      "gguf_sha256_verified": true,
+      "gguf_total_bytes": 298528,
+      "gguf_compression_ratio_x": 5.3339,
+      "q8_dequant_mm_max_abs_err": 5.9604645e-07,
+      "q8_vecdot_qmatmul_max_abs_err": 2.3841858e-07,
+      "q4k_dequant_mm_max_abs_err": 8.34465e-07,
+      "q4k_vecdot_qmatmul_max_abs_err": 0.0,
+      "base_fp32kv_logits_max_abs_err": 3.4570694e-06,
+      "base_int8kv_logits_max_abs_err": 4.4107437e-06,
+      "sql_lora_int8kv_logits_max_abs_err": 5.185604e-06,
+      "rust_lora_int8kv_logits_max_abs_err": 6.0796738e-06,
+      "incremental_int8kv_4step_max_abs_err": 4.172325e-06,
+      "incremental_vs_full_final_tok_err": 2.1457672e-06,
+      "candle_decode_step_latency_us": 253.0
+    },
+    "burn_int4_hadamard": {
+      "safetensors_total_bytes": 20792,
+      "safetensors_header_bytes": 304,
+      "unpacked_weight_shape": [
+        256,
+        128
+      ],
+      "fwht_w4_f32act_max_abs_err": 4.2915344e-06,
+      "fwht_w4a4_max_abs_err": 4.2915344e-06,
+      "burn_flex_latency_us": 33.91
+    },
+    "speculative_audit": {
+      "greedy_tokens_12": [
+        24,
+        37,
+        38,
+        27,
+        38,
+        21,
+        0,
+        25,
+        32,
+        46,
+        29,
+        12
+      ],
+      "greedy_accepted_per_round": [
+        3,
+        2,
+        4
+      ],
+      "greedy_exact_token_mismatches": 0,
+      "monte_carlo_trials": 500000,
+      "empirical_tvd_vs_target": 0.00342
+    },
+    "jev_platt_guardrail": {
+      "raw_margin_max_abs_err": 9.536743e-07,
+      "uncalibrated_prob_max_abs_err": 1.1175871e-08,
+      "calibrated_prob_max_abs_err": 3.7252903e-09,
+      "trap_probe_caught_after_platt": true
+    },
+    "tokio_serving_audit": {
+      "shared_backbone_instances": 1,
+      "sql_tenant_generated_tokens": [
+        22,
+        24,
+        19,
+        39
+      ],
+      "rust_tenant_generated_tokens": [
+        24,
+        37,
+        38,
+        27
+      ],
+      "cross_tenant_outputs_distinct": true,
+      "rust_kv_cache_physical_bytes": 2688,
+      "rust_kv_fp32_equiv_bytes": 5632,
+      "trap_request_rerouted_to_safe_fallback": true,
+      "unsafe_request_blocked_by_guardrail": true,
+      "blocked_unsafe_calibrated_prob": 1.2015387e-08,
+      "burst_backpressure_rejected": true
+    }
+  }
+}
