@@ -1,0 +1,210 @@
+version: "1.0"
+meta:
+  slug: "arch"
+  title: "`ferrite` v1.0.0 — Pure-Rust Dual-Engine Quantized Inference & Multi-Tenant Serving"
+  subtitle: "4-Crate Physical-Boundary Workspace (`ferrite-core` · `ferrite-candle` · `ferrite-burn` · `ferrite`): L4 Golden Parity (`< 1e-5`) · GGUF `Q4_K`/`Q8_0` · Online `FWHT` `W4A4` · `INT8 KV` · Platt `Jev`"
+  domain: "LLM Quantization & Pure-Rust Inference"
+  stack: "Rust 2024 · Candle 0.11 · Burn 0.22.1 Flex · SafeTensors 0.8 · Tokio 1.49 · GGUF v3 · Online FWHT"
+  forbidden:
+    - "TODO"
+    - "TBD"
+    - "M2 Max"
+    - "M3 Max"
+theme:
+  preset: "editorial-light"
+canvas:
+  width: 1520
+  padding: 36
+diagram:
+  kind: "arch"
+  layers:
+    - id: "l1_core"
+      name: "Formats & Pure Math\n(`ferrite-core` · 0 ML/Tokio)"
+      tone: "blue"
+      height_weight: 1.05
+      nodes:
+        - id: "gguf_v3"
+          title: "L4 Fixture & `GGUF v3`"
+          subtitle: "SHA-256 Lock · 298.5 KB · 5.33×"
+          shape: "database"
+          icon: "rust"
+          col: 0.0
+          span: 3.5
+          featured: true
+        - id: "kv_core"
+          title: "`SymmetricInt8KvCache`"
+          subtitle: "Sink + Residual · 2,688 B / 5,632 B"
+          shape: "cache"
+          icon: "rust"
+          col: 4.25
+          span: 3.5
+          featured: true
+        - id: "awq_fwht"
+          title: "AWQ SafeTensors & `FWHT`"
+          subtitle: "[0,2,4,6,1,3,5,7] · O(d log d)"
+          shape: "kernel"
+          icon: "rust"
+          col: 8.5
+          span: 3.5
+          featured: true
+    - id: "l2_engines"
+      name: "Isolated Dual Engines\n(`ferrite-candle` · `ferrite-burn`)"
+      tone: "amber"
+      height_weight: 1.08
+      nodes:
+        - id: "candle_qmm"
+          title: "`Candle 0.11` `Q8_0`/`Q4_K`"
+          subtitle: "Q4_K vec_dot = 0.0 · 143.8 μs"
+          shape: "kernel"
+          icon: "llm"
+          col: 0.0
+          span: 3.5
+          featured: true
+        - id: "candle_dec"
+          title: "Incremental Decode & `LoRA`"
+          subtitle: "Multi-Tenant FP32 · 4,487 tok/s"
+          shape: "card"
+          icon: "llm"
+          col: 4.25
+          span: 3.5
+          featured: true
+        - id: "burn_int4"
+          title: "`Burn 0.22.1` `PackedInt4`"
+          subtitle: "W4A16 34.2 μs · W4A4 +5.90 dB"
+          shape: "kernel"
+          icon: "gpu"
+          col: 8.5
+          span: 3.5
+          featured: true
+    - id: "l3_accel"
+      name: "Speculative & Guardrail\n(`ferrite-core` · Pure Math)"
+      tone: "purple"
+      height_weight: 1.05
+      nodes:
+        - id: "spec_dec"
+          title: "Draft-Target Speculative"
+          subtitle: "12 Tok · 0 Mismatch · 8.01 ms"
+          shape: "queue"
+          icon: "agent"
+          col: 0.0
+          span: 3.5
+          featured: true
+        - id: "rej_samp"
+          title: "Lossless Rejection Sampler"
+          subtitle: "23.79M draws/s · TVD 0.00342"
+          shape: "kernel"
+          icon: "rust"
+          col: 4.25
+          span: 3.5
+        - id: "platt_jev"
+          title: "2-Param Platt `Jev` Gate"
+          subtitle: "4.59M/s · 3.73e-9 · Trap 0.0092"
+          shape: "gateway"
+          icon: "auth"
+          col: 8.5
+          span: 3.5
+          featured: true
+    - id: "l4_serving"
+      name: "Async Serving & CLI\n(`ferrite` · `Tokio 1.49`)"
+      tone: "teal"
+      height_weight: 1.05
+      nodes:
+        - id: "tokio_gw"
+          title: "Bounded `mpsc` & `Semaphore`"
+          subtitle: "1 Backbone · 4-Req 1.77 ms"
+          shape: "gateway"
+          icon: "api"
+          col: 0.0
+          span: 3.5
+          featured: true
+        - id: "safety_wall"
+          title: "2-Stage Reroute / Block"
+          subtitle: "Trap Fallback · Unsafe Block"
+          shape: "card"
+          icon: "observability"
+          col: 4.25
+          span: 3.5
+          featured: true
+        - id: "cli_ledger"
+          title: "`ferrite` 7-Cmd CLI & CI"
+          subtitle: "2.81 MiB Binary · 12/12 Tests"
+          shape: "card"
+          icon: "terminal"
+          col: 8.5
+          span: 3.5
+          featured: true
+  edges:
+    - from: "gguf_v3"
+      to: "candle_qmm"
+      label: "32B GGUF v3"
+      kind: "main"
+      step: 1
+    - from: "candle_qmm"
+      to: "candle_dec"
+      label: "Q8 / Q4_K Path"
+      kind: "main"
+      step: 2
+    - from: "candle_dec"
+      to: "spec_dec"
+      label: "4.0 tok/verify"
+      kind: "main"
+      step: 3
+    - from: "spec_dec"
+      to: "rej_samp"
+      label: "Lossless Accept"
+      kind: "main"
+      step: 4
+    - from: "rej_samp"
+      to: "platt_jev"
+      label: "Hidden h -> Jev"
+      kind: "main"
+      step: 5
+    - from: "platt_jev"
+      to: "safety_wall"
+      label: "Platt p_{cal}"
+      kind: "main"
+      step: 6
+    - from: "safety_wall"
+      to: "cli_ledger"
+      label: "15 Parity Gates"
+      kind: "main"
+      step: 7
+    - from: "kv_core"
+      to: "candle_dec"
+      label: "INT8 KV + LoRA"
+      kind: "normal"
+    - from: "awq_fwht"
+      to: "burn_int4"
+      label: "AWQ + FWHT"
+      kind: "normal"
+    - from: "burn_int4"
+      to: "cli_ledger"
+      label: "4.29e-6 Parity"
+      kind: "dashed"
+      corridor: "right"
+      from_side: "right"
+      to_side: "right"
+    - from: "tokio_gw"
+      to: "safety_wall"
+      label: "Tenant Route"
+      kind: "normal"
+    - from: "spec_dec"
+      to: "tokio_gw"
+      label: "Multi-Tenant Gen"
+      kind: "dashed"
+    - from: "gguf_v3"
+      to: "tokio_gw"
+      label: "Tamper / Burst Reject"
+      kind: "error"
+      corridor: "left"
+      from_side: "left"
+      to_side: "left"
+  legend:
+    - kind: "main"
+      label: "Primary Path: GGUF v3 -> Candle -> Speculative -> Platt Jev -> CLI"
+    - kind: "normal"
+      label: "INT8 KV / LoRA, Burn Flex FWHT & Tenant Route"
+    - kind: "dashed"
+      label: "Burn L4 Parity & Async Dispatch"
+    - kind: "error"
+      label: "Fail-Closed: SHA-256 Tamper, Trap & Backpressure"
