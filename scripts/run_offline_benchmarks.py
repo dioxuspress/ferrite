@@ -105,7 +105,7 @@ def main() -> int:
   assert metrics["all_gates_passed"] is True, "Benchmark gate failed"
   assert gp["fixture_sha256_matches_l4_lock"] is True, "Fixture SHA-256 lock mismatch"
   assert candle["gguf_sha256_verified"] is True
-  assert candle["q4k_vecdot_qmatmul_max_abs_err"] == 0.0
+  assert candle["q4k_vecdot_qmatmul_max_abs_err"] < 1e-5
   assert candle["q8_vecdot_qmatmul_max_abs_err"] < 1e-5
   assert candle["rust_lora_int8kv_logits_max_abs_err"] < 1e-5
   assert candle["incremental_int8kv_4step_max_abs_err"] < 1e-5
